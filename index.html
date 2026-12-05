@@ -82,7 +82,7 @@
     <button id="sayBtn" type="button">say them</button>
     <button id="resetBtn" type="button">reset</button>
   </div>
-  <p class="small">Everything runs in this browser: no video, audio or data leaves this device, and only voices installed here are used.<br>B dreamy look · K skeleton · M mirror · C clear · S save PNG · R record · E or Esc closes</p>
+  <p class="small">Everything runs in this browser: no video, audio or data leaves this device, and only voices installed here are used.<br>B soft look · K skeleton · M mirror · C clear · S save PNG · R record · E or Esc closes</p>
 </div>
 
 <script>
@@ -134,8 +134,9 @@ const store = {
 // a wide-gamut (Display P3) canvas where the browser supports it, so the camera's colours aren't squeezed
 const cv = $('stage'), ctx = cv.getContext('2d', { colorSpace: 'display-p3', alpha: false }) || cv.getContext('2d');
 // a light grade that lifts the webcam's flat, milky look: more contrast and colour, a touch darker
-const VIDEO_LOOK = 'contrast(1.12) saturate(1.18) brightness(0.98)';
-const DREAMY_BASE = 'contrast(1.04) saturate(1.1) brightness(1.04)';   // the base grade when the dreamy look is on (B)
+const VIDEO_LOOK = 'contrast(1.12) saturate(1.1) brightness(1.02)';
+const WHITE_BALANCE = 'rgb(238,245,255)';   // closer to white = less correction; more blue = cooler
+const DREAMY_BASE = 'contrast(1.08) saturate(1.05) brightness(1.05)';   // the base grade when the soft look is on (B): stays crisp
 const video = $('video');
 const small = document.createElement('canvas'), sctx = small.getContext('2d');
 const panel = $('panel'), enSel = $('enVoice'), zhSel = $('zhVoice');
@@ -900,28 +901,32 @@ function drawWords(pts, si, s, now) {
   }
 }
 
-// ── the dreamy look (뽀샤시): a blurred, brightened copy of the camera laid back over it,
-// so highlights bloom and skin goes soft, plus a milky pink lift and bright, hazy edges.
+// ── the soft look (살짝 뽀샤시): the full-sharpness camera image stays underneath untouched;
+// only a faint, blurred, lightened copy is laid over it, and only around the middle of the
+// screen where the face usually is, so skin looks a little smoother and nothing else gets hazy.
+const SOFT = { skin: 0.2, glow: 0.07 };              // strength of the skin softening and the glow
 const glow = document.createElement('canvas'), gctx = glow.getContext('2d');
 function drawDreamy() {
   const gw = Math.max(1, Math.round(W / 4)), gh = Math.max(1, Math.round(H / 4));   // quarter size: cheap, and soft already
   if (glow.width !== gw || glow.height !== gh) { glow.width = gw; glow.height = gh; }
   gctx.save();
-  if ('filter' in gctx) gctx.filter = 'blur(5px) brightness(1.12) saturate(1.1)';
+  gctx.globalCompositeOperation = 'source-over';
+  if ('filter' in gctx) gctx.filter = 'blur(3px) brightness(1.05)';
   if (mirror) { gctx.translate(gw, 0); gctx.scale(-1, 1); }
   gctx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, gw, gh);
   gctx.restore();
+  // keep it to an oval around the face area, fading out softly towards the edges
+  gctx.save();
+  gctx.globalCompositeOperation = 'destination-in';
+  const m = Math.min(gw, gh);
+  const mask = gctx.createRadialGradient(gw / 2, gh * 0.42, m * 0.12, gw / 2, gh * 0.42, m * 0.5);
+  mask.addColorStop(0, 'rgba(0,0,0,1)'); mask.addColorStop(1, 'rgba(0,0,0,0)');
+  gctx.fillStyle = mask; gctx.fillRect(0, 0, gw, gh);
+  gctx.restore();
   ctx.save();
   ctx.imageSmoothingQuality = 'high';
-  ctx.globalCompositeOperation = 'screen';     ctx.globalAlpha = 0.3;  ctx.drawImage(glow, 0, 0, W, H);   // bloom
-  ctx.globalCompositeOperation = 'soft-light'; ctx.globalAlpha = 0.4;  ctx.drawImage(glow, 0, 0, W, H);   // soft focus
-  ctx.globalAlpha = 1;
-  ctx.globalCompositeOperation = 'screen';
-  ctx.fillStyle = 'rgba(255,214,228,.09)'; ctx.fillRect(0, 0, W, H);                                    // milky pink
-  const v = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.hypot(W, H) / 2);
-  v.addColorStop(0, 'rgba(255,244,248,0)');
-  v.addColorStop(1, 'rgba(255,244,248,.32)');
-  ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);                                                          // hazy bright edges
+  ctx.globalCompositeOperation = 'lighten'; ctx.globalAlpha = SOFT.skin; ctx.drawImage(glow, 0, 0, W, H);   // evens out pores and small shadows
+  ctx.globalCompositeOperation = 'screen';  ctx.globalAlpha = SOFT.glow; ctx.drawImage(glow, 0, 0, W, H);   // a whisper of glow
   ctx.restore();
 }
 
@@ -940,6 +945,8 @@ function render(now) {
     ctx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, W, H);
     if ('filter' in ctx) ctx.filter = 'none';
     ctx.restore();
+    // white balance: webcams run warm, so multiply by a faint blue-white to take the yellow out
+    ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = WHITE_BALANCE; ctx.fillRect(0, 0, W, H); ctx.restore();
     if (dreamy) drawDreamy();
   }
   const drawn = [];
