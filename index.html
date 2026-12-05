@@ -1,0 +1,1039 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>letter</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,400;0,500;0,700;0,800;1,500&display=swap" rel="stylesheet">
+<!-- pinned on purpose: unpinned versions pull a broken build -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
+<style>
+  :root { --cream:#FFF6E8; --ink:#3E211E; --pink:#F48FB1; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:#000; overflow:hidden;
+    font-family:Poppins, Helvetica, Arial, sans-serif; color:var(--cream); }
+  #stage { position:fixed; inset:0; width:100vw; height:100vh; display:block; }
+  #video { display:none; }
+
+  @keyframes breathe { 50% { opacity:.65; } }
+
+  #status { position:fixed; inset:0; z-index:7; display:flex; align-items:center; justify-content:center;
+    padding:24px; pointer-events:none; }
+  #status[hidden] { display:none; }
+  #status > div { max-width:540px; text-align:center; font:500 15px/1.6 Poppins, Helvetica, sans-serif;
+    background:rgba(25,14,12,.72); border:1px solid rgba(255,246,232,.18); padding:20px 24px; border-radius:18px;
+    pointer-events:auto; }
+  #status code { font:500 13px/1.4 ui-monospace, Menlo, monospace; background:rgba(255,246,232,.12);
+    padding:2px 6px; border-radius:6px; user-select:all; }
+
+  #toast { position:fixed; left:50%; bottom:64px; transform:translateX(-50%); z-index:8; max-width:min(560px, calc(100vw - 32px));
+    font:500 13px/1.5 Poppins, Helvetica, sans-serif; color:var(--ink); background:rgba(255,246,232,.95);
+    padding:12px 16px; border-radius:14px; box-shadow:0 4px 18px rgba(0,0,0,.3); text-align:center; }
+  #toast[hidden] { display:none; }
+
+  #rec { position:fixed; top:16px; right:16px; z-index:6; font:700 12px/1 Poppins, Helvetica, sans-serif;
+    color:#fff; background:rgba(200,20,40,.85); padding:7px 11px; border-radius:999px; }
+  #rec[hidden] { display:none; }
+  #rec::before { content:''; display:inline-block; width:8px; height:8px; border-radius:50%; background:#fff;
+    margin-right:7px; vertical-align:0; animation:breathe 1s infinite; }
+
+  #panel { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); z-index:9;
+    width:min(400px, calc(100vw - 32px)); max-height:calc(100vh - 32px); overflow:auto;
+    background:#FFF8EE; color:var(--ink); border-radius:20px; padding:20px 20px 16px;
+    box-shadow:0 10px 40px rgba(0,0,0,.4); font:400 13px/1.4 Poppins, Helvetica, sans-serif; }
+  #panel[hidden] { display:none; }
+  #panel h2 { margin:0 0 12px; font:700 17px/1.2 Poppins, Helvetica, sans-serif; }
+  #panel .row { display:flex; align-items:center; gap:10px; margin:7px 0; }
+  #panel .row label { flex:0 0 112px; font-size:12px; opacity:.75; }
+  #panel .sw { display:inline-block; width:12px; height:12px; border-radius:50%; margin-right:6px; vertical-align:-1px;
+    border:2px solid; }
+  #panel input, #panel select { flex:1; min-width:0; font:500 14px Poppins, Helvetica, sans-serif; color:var(--ink);
+    background:#fff; border:1px solid rgba(62,33,30,.22); border-radius:10px; padding:7px 10px; }
+  #panel select { font-size:12px; }
+  #panel .btns { display:flex; gap:8px; margin-top:14px; }
+  #panel button { flex:1; font:700 13px Poppins, Helvetica, sans-serif; border-radius:10px; padding:9px 0; cursor:pointer;
+    border:1px solid var(--ink); background:#fff; color:var(--ink); }
+  #panel button.primary { background:var(--ink); color:#FFF8EE; }
+  #panel .small { margin:12px 0 0; font-size:11px; opacity:.6; }
+</style>
+</head>
+<body>
+<video id="video" playsinline muted autoplay></video>
+<canvas id="stage"></canvas>
+
+
+<div id="rec" hidden>REC</div>
+<div id="toast" hidden></div>
+<div id="status" hidden><div id="statusText"></div></div>
+
+<div id="panel" hidden role="dialog" aria-label="edit the words">
+  <h2>the words</h2>
+  <div class="row"><label><span class="sw" style="background:#00FED8;border-color:#00FED8"></span>left index</label><input data-i="0" maxlength="24"></div>
+  <div class="row"><label><span class="sw" style="background:#FE001E;border-color:#FE001E"></span>left middle</label><input data-i="1" maxlength="24"></div>
+  <div class="row"><label><span class="sw" style="background:#FF39FA;border-color:#FF39FA"></span>left ring</label><input data-i="2" maxlength="24"></div>
+  <div class="row"><label><span class="sw" style="background:#F7C141;border-color:#F7C141"></span>right middle</label><input data-i="3" maxlength="24"></div>
+  <div class="row"><label><span class="sw" style="background:#7C44FC;border-color:#7C44FC"></span>right ring</label><input data-i="4" maxlength="24"></div>
+  <div class="row"><label>English voice</label><select id="enVoice"></select></div>
+  <div class="row"><label>Chinese voice</label><select id="zhVoice"></select></div>
+  <div class="btns">
+    <button id="saveBtn" class="primary" type="button">save</button>
+    <button id="sayBtn" type="button">say them</button>
+    <button id="resetBtn" type="button">reset</button>
+  </div>
+  <p class="small">Everything runs in this browser: no video, audio or data leaves this device, and only voices installed here are used.<br>K skeleton · M mirror · C clear · S save PNG · R record · E or Esc closes</p>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+/* ───────────────────────── constants ───────────────────────── */
+const HANDS_CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/';
+const DEFAULT_WORDS = ['I', 'love', 'you', 'so', 'much'];
+const STYLES = [                         // word colours (from your reference image, as sRGB)
+  { fill:'#00FED8' },  // I     mint
+  { fill:'#FE001E' },  // love  red
+  { fill:'#FF39FA' },  // you   pink
+  { fill:'#F7C141' },  // so    yellow
+  { fill:'#7C44FC' },  // much  purple
+];
+const WORD_FONT = (fs) => `italic 500 ${fs}px ${FONT}`;   // Poppins Medium Italic
+const PINK = '#F48FB1', PINK_DEEP = '#D9607F', CREAM = '#FFF6E8';
+const FW_COLOURS = ['#FFD6ED', '#E35252', '#FFEEC0', '#C3FFC0', '#C0EDFF', '#FF91AD'];   // firework hearts
+const BONE = 'rgba(235,233,221,.7)';
+
+const PINCH_ON = 0.27, PINCH_OFF = 0.42, PINCH_FIRM = 0.19, PINCH_MARGIN = 0.05;
+const COOLDOWN_MS = 350, SLOT_TTL_MS = 900, EMA = 0.45, NEW_HAND_DIST = 0.3;
+const TIPS = [8, 12, 16, 20];                 // index, middle, ring, pinky
+const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
+               [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+// slot 0 = first hand to appear (I love you + heartbeat), slot 1 = second hand (so much + fireworks + drawing)
+const ROLES = [
+  [{ t:'word', i:0 }, { t:'word', i:1 }, { t:'word', i:2 }, { t:'heartbeat' }],
+  [{ t:'draw' },       { t:'word', i:3 }, { t:'word', i:4 }, { t:'firework' }],
+];
+const TAU = Math.PI * 2;
+const FONT = 'Poppins, Helvetica, Arial, sans-serif';
+
+/* ───────────────────────── helpers ───────────────────────── */
+const $ = id => document.getElementById(id);
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const easeOutBack = x => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+const easeOutCubic = x => 1 - Math.pow(1 - x, 3);
+
+const store = {
+  get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+
+/* ───────────────────────── state ───────────────────────── */
+// a wide-gamut (Display P3) canvas where the browser supports it, so the camera's colours aren't squeezed
+const cv = $('stage'), ctx = cv.getContext('2d', { colorSpace: 'display-p3', alpha: false }) || cv.getContext('2d');
+// a light grade that lifts the webcam's flat, milky look: more contrast and colour, a touch darker
+const VIDEO_LOOK = 'contrast(1.12) saturate(1.18) brightness(0.98)';
+const video = $('video');
+const small = document.createElement('canvas'), sctx = small.getContext('2d');
+const panel = $('panel'), enSel = $('enVoice'), zhSel = $('zhVoice');
+const inputs = [...panel.querySelectorAll('input[data-i]')];
+
+const savedWords = store.get('letter.words', null);
+let words = Array.isArray(savedWords) && savedWords.length === 5 ? savedWords.map(String) : DEFAULT_WORDS.slice();
+let enVoiceName = store.get('letter.enVoice', '');
+let zhVoiceName = store.get('letter.zhVoice', '');
+
+let showSkeleton = false, mirror = true, panelOpen = false;   // K shows the hand skeleton
+let W = 0, H = 0, U = 1;
+let vw = 0, vh = 0, cropX = 0, cropY = 0, cropW = 1, cropH = 1;
+
+/* ───────────────────────── layout ───────────────────────── */
+function resize() {
+  U = window.devicePixelRatio || 1;
+  W = cv.width = Math.round(innerWidth * U);
+  H = cv.height = Math.round(innerHeight * U);
+}
+addEventListener('resize', resize);
+resize();
+
+function updateCrop() {
+  vw = video.videoWidth; vh = video.videoHeight;
+  if (!vw || !vh) return;
+  const s = Math.max(W / vw, H / vh);           // cover-fit: crop overflow, never squash
+  cropW = W / s; cropH = H / s;
+  cropX = (vw - cropW) / 2; cropY = (vh - cropH) / 2;
+}
+// map a normalised landmark through the same crop as the video, then mirror
+function toCanvas(lm) {
+  let x = (lm.x * vw - cropX) / cropW * W;
+  const y = (lm.y * vh - cropY) / cropH * H;
+  if (mirror) x = W - x;
+  return { x, y };
+}
+
+/* ───────────────────────── status / toast ───────────────────────── */
+function showStatus(html) { $('statusText').innerHTML = html; $('status').hidden = false; }
+function hideStatus() { $('status').hidden = true; }
+let toastTimer = 0;
+function showToast(text, ms = 4000) {
+  const t = $('toast'); t.textContent = text; t.hidden = false;
+  clearTimeout(toastTimer);
+  if (ms) toastTimer = setTimeout(() => { t.hidden = true; }, ms);
+}
+
+/* ───────────────────────── camera ───────────────────────── */
+const HOW_TO_OPEN = `Double-clicking the file won't work. Open Terminal in this folder and run<br>
+  <code>python3 -m http.server 8000</code><br>then go to <code>http://localhost:8000/letter.html</code>`;
+
+async function startCamera() {
+  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showStatus(`The camera only works on <b>https://</b> or <b>localhost</b>.<br><br>${HOW_TO_OPEN}`);
+    return false;
+  }
+  showStatus('asking for the camera…');
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: 'user', width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: 30 } },   // the sharpest the camera offers
+    });
+    video.srcObject = stream;
+    await video.play();
+    if (!video.videoWidth) await new Promise(r => video.addEventListener('loadedmetadata', r, { once: true }));
+    small.width = 640;
+    small.height = Math.round(640 * video.videoHeight / video.videoWidth);
+    return true;
+  } catch (err) {
+    const n = err && err.name;
+    let msg;
+    if (n === 'NotAllowedError' || n === 'SecurityError')
+      msg = `Camera access was refused, so there is nothing to show.<br><br>
+             Click the camera icon in the address bar, choose <b>Allow</b>, then reload the page.
+             On a Mac, also check System Settings → Privacy &amp; Security → Camera for this browser.`;
+    else if (n === 'NotFoundError' || n === 'OverconstrainedError')
+      msg = 'No camera was found. Plug one in, then reload the page.';
+    else if (n === 'NotReadableError' || n === 'AbortError')
+      msg = 'The camera is busy, probably open in another app (FaceTime, Zoom, Photo Booth…). Close it, then reload.';
+    else msg = `The camera could not start (${n || 'unknown error'}). Reload the page to try again.`;
+    showStatus(msg);
+    return false;
+  }
+}
+
+/* ───────────────────────── hand tracking ───────────────────────── */
+let hands = null, busy = false, trackReady = false, sendFails = 0;
+
+function initHands() {
+  if (typeof Hands !== 'function') {
+    showStatus('The hand-tracking library did not load. Check the internet connection (it is downloaded once from jsDelivr), then reload.');
+    return false;
+  }
+  hands = new Hands({ locateFile: f => HANDS_CDN + f });
+  hands.setOptions({ maxNumHands: 2, modelComplexity: 1, minDetectionConfidence: 0.6, minTrackingConfidence: 0.5 });
+  hands.onResults(onResults);
+  return true;
+}
+
+// one frame in flight at a time; send a downscaled 640-px copy, not the full video
+function pump() {
+  if (!hands || busy || video.readyState < 2 || !small.width) return;
+  busy = true;
+  sctx.drawImage(video, 0, 0, small.width, small.height);
+  hands.send({ image: small }).then(
+    () => { busy = false; sendFails = 0; },
+    err => {
+      busy = false; console.error(err);
+      if (++sendFails === 5) showStatus('Hand tracking failed to start. Reload the page to try again.');
+    });
+}
+
+function newSlot() {
+  return { present: false, lastSeen: -1e9, raw: null, sm: null, wrist: null,
+           pinched: -1, count: 0, lastFire: -1e9, pop: [-1e9, -1e9, -1e9, -1e9], wordPos: [] };
+}
+let slots = [newSlot(), newSlot()];
+const isLive = (s, now) => now - s.lastSeen <= SLOT_TTL_MS;
+
+function onResults(res) {
+  const now = performance.now();
+  if (!trackReady) { trackReady = true; hideStatus(); }
+
+  const dets = (res.multiHandLandmarks || []).slice(0, 2).map(l => l.map(p => ({ x: p.x, y: p.y })));
+
+  // free slots whose hand has been gone too long; a lone hand always says "I love you"
+  for (let i = 0; i < 2; i++) if (!isLive(slots[i], now)) slots[i] = newSlot();
+  if (!isLive(slots[0], now) && isLive(slots[1], now)) { slots[0] = slots[1]; slots[1] = newSlot(); }
+
+  const live = [0, 1].filter(i => isLive(slots[i], now));
+  const wd = (d, si) => Math.hypot((d[0].x - slots[si].wrist.x) * (vw / vh || 1), d[0].y - slots[si].wrist.y);
+  const assign = [];   // assign[detIndex] = slotIndex
+
+  if (dets.length === 1) {
+    if (live.length === 0) assign[0] = 0;
+    else if (live.length === 1) assign[0] = wd(dets[0], live[0]) > NEW_HAND_DIST ? 1 - live[0] : live[0];
+    else assign[0] = wd(dets[0], 0) <= wd(dets[0], 1) ? 0 : 1;
+  } else if (dets.length === 2) {
+    if (live.length === 0) {
+      // both appear together: the user's left hand (right side of the raw, un-mirrored frame) is first
+      const a = dets[0][0].x >= dets[1][0].x ? 0 : 1;
+      assign[a] = 0; assign[1 - a] = 1;
+    } else if (live.length === 1) {
+      const si = live[0];
+      const a = wd(dets[0], si) <= wd(dets[1], si) ? 0 : 1;
+      assign[a] = si; assign[1 - a] = 1 - si;
+    } else {
+      const same = wd(dets[0], 0) + wd(dets[1], 1);
+      const swap = wd(dets[0], 1) + wd(dets[1], 0);
+      if (same <= swap) { assign[0] = 0; assign[1] = 1; } else { assign[0] = 1; assign[1] = 0; }
+    }
+  }
+
+  const wasPresent = slots.map(s => s.present);
+  slots.forEach(s => { s.present = false; });
+  dets.forEach((d, di) => {
+    const s = slots[assign[di]];
+    s.present = true; s.lastSeen = now; s.raw = d; s.wrist = d[0];
+    // smoothing is for drawing only; pinches read the raw landmarks
+    if (!wasPresent[assign[di]] || !s.sm) s.sm = d.map(p => ({ x: p.x, y: p.y }));
+    else s.sm = s.sm.map((p, i) => ({ x: p.x * EMA + d[i].x * (1 - EMA), y: p.y * EMA + d[i].y * (1 - EMA) }));
+  });
+
+  slots.forEach((s, si) => { if (s.present) detectPinch(si, s, now); else s.count = 0; });
+  updateDrawing();
+}
+
+/* ───────────────────────── pinch detection ───────────────────────── */
+function detectPinch(si, s, now) {
+  const L = s.raw;
+  const P = i => ({ x: L[i].x * vw, y: L[i].y * vh });
+  const size = dist(P(0), P(9));                 // wrist → middle knuckle
+  if (size < 1) return;
+  const thumb = P(4);
+  const c = TIPS.map((tip, f) => {
+    const dTip = dist(thumb, P(tip));
+    return { f, d: dTip / size, valid: dTip < dist(thumb, P(tip - 2)) };  // closer to tip than to 2nd joint
+  });
+
+  if (s.pinched >= 0) {                          // holding: wait for a clear release
+    if (c[s.pinched].d > PINCH_OFF) s.pinched = -1;
+    return;
+  }
+  const minAll = Math.min(...c.map(o => o.d));
+  if (minAll >= PINCH_ON) { s.count = 0; return; }
+
+  const cands = c.filter(o => o.valid).sort((a, b) => a.d - b.d);
+  const best = cands[0];
+  if (!best || best.d >= PINCH_ON) return;                             // only a curled neighbour: wait
+  if (cands[1] && cands[1].d - best.d < PINCH_MARGIN) return;          // ambiguous: wait, don't guess
+
+  s.count++;                                     // not reset when the nearest candidate changes
+  if (s.count >= 2 || best.d < PINCH_FIRM) {
+    s.pinched = best.f; s.count = 0;
+    if (now - s.lastFire >= COOLDOWN_MS) {
+      s.lastFire = now;
+      fire(si, best.f, toCanvas(L[TIPS[best.f]]), s, now);
+    }
+  }
+}
+
+function fire(si, f, tipPt, s, now) {
+  const role = ROLES[si][f];
+  if (role.t === 'word') {
+    const w = words[role.i];
+    if (!w.trim()) return;
+    s.pop[f] = now;
+    sparks(s.wordPos[f] || tipPt, STYLES[role.i]);
+    speak(w);
+  } else if (role.t === 'firework') fireworkFx(tipPt);
+  else if (role.t === 'heartbeat') heartbeatFx();
+  // 'draw' needs no trigger: updateDrawing() draws for as long as the pinch is held
+}
+
+/* ───────────────────────── speech ───────────────────────── */
+const synth = window.speechSynthesis || null;
+let voices = [];
+const NOVELTY = /\b(albert|bad news|bahh|bells|boing|bubbles|cellos|wobble|zarvox|jester|fred|good news|hysterical|junior|kathy|organ|ralph|superstar|trinoids|whisper|deranged|princess)\b/i;
+const PREFERRED = [/samantha/i, /\bava\b/i, /allison/i];
+const isLocalVoice = v => v.localService !== false;   // network voices would send the text off the machine
+const enVoices = () => voices.filter(v => /^en([-_]|$)/i.test(v.lang) && isLocalVoice(v) && !NOVELTY.test(v.name));
+const zhVoices = () => voices.filter(v => /^(zh|cmn|yue)([-_]|$)/i.test(v.lang) && isLocalVoice(v));
+
+function pickEn(useChoice = true) {
+  const list = enVoices();
+  if (useChoice && enVoiceName) { const v = list.find(v => v.name === enVoiceName); if (v) return v; }
+  for (const re of PREFERRED) {
+    const v = list.find(v => re.test(v.name) && /en[-_]US/i.test(v.lang)) || list.find(v => re.test(v.name));
+    if (v) return v;
+  }
+  return list.find(v => /en[-_]US/i.test(v.lang) && v.default) || list.find(v => /en[-_]US/i.test(v.lang)) || list[0] || null;
+}
+function pickZh(useChoice = true) {
+  const list = zhVoices();
+  if (useChoice && zhVoiceName) { const v = list.find(v => v.name === zhVoiceName); if (v) return v; }
+  return list.find(v => /ting/i.test(v.name)) || list.find(v => /zh[-_]CN/i.test(v.lang)) || list[0] || null;
+}
+
+function refreshVoices() { if (synth) { voices = synth.getVoices(); fillVoiceSelects(); } }
+if (synth) { refreshVoices(); synth.addEventListener ? synth.addEventListener('voiceschanged', refreshVoices) : (synth.onvoiceschanged = refreshVoices); }
+
+const keep = [];                       // hold references or Chrome garbage-collects them mid-speech
+let speakSeq = 0, stuckStrikes = 0;
+const textFor = w => { let t = w.trim(); if (/^\p{L}$/u.test(t)) t += '.'; return t; };   // "I." not "Capital I"
+const isZh = t => /[㐀-鿿]/.test(t);
+
+function makeUtterance(word, useDefault) {
+  const text = textFor(word);
+  const zh = isZh(text);
+  const u = new SpeechSynthesisUtterance(text);
+  const v = useDefault ? null : (zh ? pickZh() : pickEn());
+  if (v) u.voice = v;
+  u.lang = v ? v.lang : (zh ? 'zh-CN' : 'en-US');
+  u.rate = 0.95; u.pitch = 1; u.volume = 1;
+  keep.push(u); if (keep.length > 8) keep.shift();
+  return u;
+}
+
+function speak(word, attempt = 0) {
+  if (!synth || !word.trim()) return;
+  const id = ++speakSeq;
+  const go = () => {
+    if (id !== speakSeq) return;
+    const u = makeUtterance(word, attempt > 0);
+    let started = false;
+    u.onstart = () => { started = true; stuckStrikes = 0; };
+    synth.speak(u);
+    setTimeout(() => {
+      if (started || id !== speakSeq) return;
+      if (!soundAllowed()) return;            // the browser is still holding sound until the first click
+      try { synth.pause(); synth.resume(); synth.cancel(); } catch {}
+      stuckStrikes++;
+      if (stuckStrikes >= 2) {
+        showToast('The speech engine is stuck. Quit the browser completely (⌘Q) and open it again; a stuck engine can’t be revived from inside a page.', 9000);
+      } else if (attempt === 0) {
+        setTimeout(() => speak(word, 1), 40);     // retry once with the default voice
+      }
+    }, 1200);
+  };
+  if (synth.speaking || synth.pending) { synth.cancel(); setTimeout(go, 40); }
+  else go();
+}
+
+function sayAll() {
+  if (!synth) return;
+  speakSeq++;
+  if (synth.speaking || synth.pending) synth.cancel();
+  setTimeout(() => words.forEach(w => { if (w.trim()) synth.speak(makeUtterance(w, false)); }), 40);
+}
+
+/* ───────────────────────── audio (Web Audio) ───────────────────────── */
+let audioUnlocked = false, actx = null, master = null, recDest = null;
+const sfxBuf = {};
+const SFX = {                       // max seconds, fade-out seconds, volume
+  launch:  { max: 0.8, fade: 0.15, vol: 0.35 },
+  boom:    { max: 1.5, fade: 0.4,  vol: 0.85 },
+  sparkle: { max: 1.0, fade: 0.25, vol: 0.45 },
+  heartbeat: { max: 1.0, fade: 0.1, vol: 1 },
+};
+
+function playSfx(name, delay = 0) {
+  const buf = sfxBuf[name];
+  if (!actx || !buf) return;
+  if (actx.state !== 'running') actx.resume();
+  const { max, fade, vol } = SFX[name];
+  const t = actx.currentTime + 0.005 + delay;
+  const len = Math.min(max, buf.duration);
+  const src = actx.createBufferSource(); src.buffer = buf;
+  const g = actx.createGain();
+  g.gain.setValueAtTime(vol, t);
+  g.gain.setValueAtTime(vol, t + Math.max(0, len - fade));
+  g.gain.linearRampToValueAtTime(0, t + len);
+  src.connect(g).connect(master);
+  src.start(t); src.stop(t + len + 0.03);
+}
+
+// Optional: drop launch.mp3 / boom.mp3 / sparkle.mp3 / heartbeat.mp3 next to this file to use your own sounds.
+// Otherwise small sounds are synthesised right here. Either way they are decoded once and cached.
+const SR = 44100;
+function mkBuf(sec, fn) {
+  const n = Math.floor(sec * SR);
+  const b = new AudioBuffer({ length: n, numberOfChannels: 1, sampleRate: SR });
+  const d = b.getChannelData(0);
+  fn(d);
+  let pk = 0; for (let i = 0; i < n; i++) pk = Math.max(pk, Math.abs(d[i]));
+  if (pk) for (let i = 0; i < n; i++) d[i] *= 0.7 / pk;
+  return b;
+}
+function pluck(d, start, f, amp, decay, bright = 0.35) {
+  const s0 = Math.floor(start * SR);
+  for (let i = s0; i < d.length; i++) {
+    const t = (i - s0) / SR;
+    const env = Math.min(1, t / 0.004) * Math.exp(-t / decay);
+    if (t > 0.02 && env < 1e-4) break;
+    const ph = TAU * f * t;
+    d[i] += amp * env * (Math.sin(ph) + bright * Math.sin(2 * ph) * Math.exp(-t / (decay * 0.4))
+                                     + 0.12 * Math.sin(3 * ph) * Math.exp(-t / (decay * 0.25)));
+  }
+}
+function sweep(d, start, dur, f0, f1, amp) {
+  const s0 = Math.floor(start * SR), n = Math.floor(dur * SR);
+  let ph = 0;
+  for (let i = 0; i < n && s0 + i < d.length; i++) {
+    const k = i / n, f = f0 * Math.pow(f1 / f0, k);
+    ph += TAU * f / SR;
+    d[s0 + i] += amp * Math.pow(Math.sin(Math.PI * k), 2) * Math.sin(ph);
+  }
+}
+const SYNTH = {
+  launch: () => mkBuf(0.75, d => {                 // rising whistle with a little hiss
+    let ph = 0; const n = d.length;
+    for (let i = 0; i < n; i++) {
+      const k = i / n, f = 700 + 1500 * k;
+      ph += TAU * f / SR;
+      d[i] += Math.min(1, k / 0.1) * (1 - k) * (0.5 * Math.sin(ph) + 0.25 * (Math.random() * 2 - 1));
+    }
+  }),
+  boom: () => mkBuf(1.5, d => {                    // thump + rumble, then crackle
+    let lp = 0, ph = 0;
+    for (let i = 0; i < d.length; i++) {
+      const t = i / SR, f = 95 * Math.exp(-t * 3) + 35;
+      ph += TAU * f / SR;
+      lp += 0.08 * ((Math.random() * 2 - 1) - lp);
+      d[i] += Math.exp(-t / 0.22) * 0.9 * Math.sin(ph) + Math.exp(-t / 0.35) * 1.6 * lp;
+    }
+    for (let k = 0; k < 70; k++) {
+      const s0 = Math.floor(rand(0.25, 1.3) * SR), amp = rand(0.05, 0.22);
+      for (let j = 0; j < 220 && s0 + j < d.length; j++) d[s0 + j] += amp * (Math.random() * 2 - 1) * Math.exp(-j / 40);
+    }
+  }),
+  sparkle: () => mkBuf(0.9, d => {
+    [2093, 2637, 3136, 4186].forEach((f, k) => pluck(d, k * 0.045, f, 0.5 - k * 0.08, 0.28, 0.15));
+  }),
+  heartbeat: () => mkBuf(0.95, d => {             // lub-dub: two low thumps, the second a little softer
+    const thump = (st, amp, f0) => {
+      const s0 = Math.floor(st * SR); let ph = 0;
+      for (let i = 0; i < 0.22 * SR && s0 + i < d.length; i++) {
+        const t = i / SR, f = f0 * Math.exp(-t * 6) + 38;
+        ph += TAU * f / SR;
+        d[s0 + i] += amp * Math.min(1, t / 0.006) * Math.exp(-t / 0.075) * (Math.sin(ph) + 0.25 * Math.sin(2 * ph));
+      }
+    };
+    thump(0, 1, 70);
+    thump(0.32, 0.8, 62);
+  }),
+};
+async function prepareSfx() {
+  for (const name of Object.keys(SYNTH)) {
+    try {
+      const r = await fetch(name + '.mp3', { cache: 'force-cache' });
+      if (r.ok) {
+        const ab = await r.arrayBuffer();
+        sfxBuf[name] = await new OfflineAudioContext(1, 1, SR).decodeAudioData(ab);
+        continue;
+      }
+    } catch {}
+    try { sfxBuf[name] = SYNTH[name](); } catch (e) { console.warn('sound', name, e); }
+  }
+}
+
+// Sound is on by default: the audio engine starts as soon as the page loads.
+// Browsers may still hold all sound until the page has had one click or key press;
+// if so, the first one anywhere releases it, with no message on screen.
+function ensureAudio() {
+  if (actx) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    actx = new AC();
+    master = actx.createGain(); master.connect(actx.destination);
+    try { recDest = actx.createMediaStreamDestination(); master.connect(recDest); } catch {}
+    actx.onstatechange = () => { if (actx.state === 'running') audioUnlocked = true; };
+  } catch (e) { console.warn('audio', e); }
+}
+function soundAllowed() {
+  return audioUnlocked || !!(navigator.userActivation && navigator.userActivation.hasBeenActive);
+}
+function unlock() {
+  ensureAudio();
+  try { if (synth) synth.resume(); } catch {}
+  if (actx && actx.state !== 'running') actx.resume().catch(() => {});
+}
+addEventListener('pointerdown', unlock, true);
+addEventListener('keydown', unlock, true);
+
+/* ───────────────────────── effects ───────────────────────── */
+let fx = [];
+function addFx(delay, dur, draw) { fx.push({ t0: performance.now() + delay * 1000, dur: dur * 1000, draw }); }
+function drawEffects(now) {
+  for (const e of fx) {
+    const el = now - e.t0;
+    if (el < 0 || el >= e.dur) continue;
+    ctx.save(); e.draw(el / e.dur, el / 1000); ctx.restore();
+  }
+  fx = fx.filter(e => now - e.t0 < e.dur);
+}
+const lerp = (a, b, t) => a + (b - a) * t;
+const easeInOutCubic = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+
+function dot(x, y, r, colour, alpha) {
+  if (r <= 0 || alpha <= 0) return;
+  ctx.globalAlpha = clamp(alpha, 0, 1);
+  ctx.beginPath(); ctx.arc(x, y, r, 0, TAU);
+  ctx.fillStyle = colour; ctx.fill();
+}
+function star(x, y, r, colour, alpha) {
+  if (r <= 0 || alpha <= 0) return;
+  ctx.globalAlpha = clamp(alpha, 0, 1);
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const ang = i * Math.PI / 4 - Math.PI / 2, rr = i % 2 ? r * 0.28 : r;
+    ctx.lineTo(x + Math.cos(ang) * rr, y + Math.sin(ang) * rr);
+  }
+  ctx.closePath(); ctx.fillStyle = colour; ctx.fill();
+}
+
+function sparks(pt, st) {
+  for (let i = 0; i < 9; i++) {
+    const ang = i / 9 * TAU + rand(-0.2, 0.2), d = rand(30, 54) * U, r0 = rand(2.4, 3.6) * U;
+    addFx(0, 0.5, p => {
+      const k = easeOutCubic(p);
+      ctx.globalAlpha = 1 - p;
+      ctx.beginPath(); ctx.arc(pt.x + Math.cos(ang) * d * k, pt.y + Math.sin(ang) * d * k, r0 * (1 - p * 0.6), 0, TAU);
+      ctx.fillStyle = st.fill; ctx.fill();
+    });
+  }
+}
+
+/* ── 🎆 heart fireworks (right pinky) ── */
+const HEART_PTS = (() => {               // points on a unit-width heart outline, centred on 0,0
+  const pts = [];
+  for (let i = 0; i < 56; i++) {
+    const t = i / 56 * TAU;
+    const x = 16 * Math.pow(Math.sin(t), 3);
+    const y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+    pts.push({ x: x / 32, y: (y - 2.5) / 32 });
+  }
+  return pts;
+})();
+
+function rocket(from, to, delay, flight) {
+  const wob = rand(-1, 1) * 14 * U;
+  const at = k => ({ x: lerp(from.x, to.x, k) + Math.sin(k * Math.PI) * wob, y: lerp(from.y, to.y, k) });
+  addFx(delay, flight, p => {
+    for (let j = 9; j >= 0; j--) {           // a short sparkling tail behind the head
+      const q = at(easeOutCubic(Math.max(0, p - j * 0.022)));
+      dot(q.x + (j ? rand(-1, 1) * U : 0), q.y, (2.8 - j * 0.22) * U, j ? '#FFEEC0' : '#FFFFFF', (1 - j / 10) * 0.9);
+    }
+    const h = at(easeOutCubic(p));
+    dot(h.x, h.y, 8 * U, CREAM, 0.25);
+  });
+  playSfx('launch', delay);
+}
+
+function heartBurst(c, R, colour, delay) {
+  addFx(delay, 0.3, p => dot(c.x, c.y, R * (0.25 + 0.5 * p), colour, 0.45 * (1 - p)));
+  addFx(delay, 0.12, p => dot(c.x, c.y, R * 0.12, '#FFFFFF', 1 - p));
+  HEART_PTS.forEach((h, i) => {
+    const col = i % 4 === 0 ? '#FFFFFF' : colour;
+    const tw = rand(0, TAU), dur = rand(1.5, 2.1);
+    const tx = h.x * R * 2, ty = h.y * R * 2;
+    addFx(delay, dur, (p, t) => {
+      const e = easeOutCubic(Math.min(1, p / 0.3)), q = Math.max(0, (p - 0.3) / 0.7);
+      const x = c.x + tx * (e + 0.06 * q), y = c.y + ty * (e + 0.06 * q) + 70 * U * q * q;   // hold the heart, then droop
+      const a = (1 - q) * (0.72 + 0.28 * Math.sin(t * 22 + tw));                             // twinkle
+      const r = 2.6 * U * (1 - 0.4 * q);
+      if (p < 0.3) {
+        ctx.globalAlpha = a * 0.45; ctx.strokeStyle = col; ctx.lineWidth = r; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(c.x + tx * e * 0.55, c.y + ty * e * 0.55); ctx.lineTo(x, y); ctx.stroke();
+      }
+      dot(x, y, r * 2.6, col, a * 0.28);
+      dot(x, y, r, col, a);
+    });
+  });
+  for (let i = 0; i < 18; i++) {             // loose sparks
+    const ang = rand(0, TAU), sp = rand(0.6, 1.25) * R, col = Math.random() < 0.5 ? '#FFFFFF' : colour;
+    addFx(delay, rand(0.9, 1.4), p => {
+      const k = easeOutCubic(p);
+      dot(c.x + Math.cos(ang) * sp * k, c.y + Math.sin(ang) * sp * k + 50 * U * p * p, 1.6 * U, col, 1 - p);
+    });
+  }
+  playSfx('boom', delay);
+}
+
+function fireworkFx(tip) {
+  const R = Math.min(W, H) * 0.11;
+  const cols = FW_COLOURS.slice().sort(() => Math.random() - 0.5);
+  const main = {
+    x: clamp(tip.x + rand(-0.06, 0.06) * W, 0.18 * W, 0.82 * W),
+    y: clamp(Math.min(H * rand(0.18, 0.28), tip.y - 0.18 * H), 0.1 * H, 0.3 * H),
+  };
+  const shots = [
+    [tip, main, 0, R, cols[0]],
+    [{ x: rand(0.08, 0.35) * W, y: H + 8 * U }, { x: rand(0.12, 0.36) * W, y: H * rand(0.26, 0.4) }, 0.3, R * 0.62, cols[1]],
+    [{ x: rand(0.65, 0.92) * W, y: H + 8 * U }, { x: rand(0.64, 0.88) * W, y: H * rand(0.26, 0.4) }, 0.55, R * 0.62, cols[2]],
+  ];
+  for (const [from, to, delay, r, col] of shots) {
+    rocket(from, to, delay, 0.7);
+    heartBurst(to, r, col, delay + 0.7);
+  }
+}
+
+/* ── ✨ drawing in the air (right index, held) ── */
+const DRAW_F = ROLES[1].findIndex(r => r.t === 'draw');      // which right-hand finger is the pen
+let strokes = [], activeStroke = null;
+function endStroke() {                     // silent on release; the line just lingers and fades
+  if (!activeStroke) return;
+  activeStroke.end = performance.now(); activeStroke = null;
+}
+
+// Pen steadying, in two steps:
+// 1. a One Euro filter: strong smoothing when the hand moves slowly (kills the shake),
+//    light smoothing when it moves fast (so the pen keeps up);
+// 2. a "lazy brush": the pen only follows once the hand pulls it more than a few pixels away.
+const PEN = { minCutoff: 1.1, beta: 0.007, lazy: 5 };
+function oneEuro(f, x, dt) {
+  if (f.x === undefined) { f.x = x; f.dx = 0; return x; }
+  const alpha = cutoff => { const r = TAU * cutoff * dt; return r / (r + 1); };
+  f.dx += alpha(1) * ((x - f.x) / dt - f.dx);
+  f.x += alpha(PEN.minCutoff + PEN.beta * Math.abs(f.dx)) * (x - f.x);
+  return f.x;
+}
+function steadyPen(st, raw, now) {
+  const dt = st.lastT ? clamp((now - st.lastT) / 1000, 1 / 120, 0.2) : 1 / 30;
+  st.lastT = now;
+  const fx = oneEuro(st.fx, raw.x / U, dt), fy = oneEuro(st.fy, raw.y / U, dt);   // in CSS pixels
+  if (!st.pen) st.pen = { x: fx, y: fy };
+  const d = Math.hypot(fx - st.pen.x, fy - st.pen.y);
+  if (d > PEN.lazy) {
+    const k = (d - PEN.lazy) / d;
+    st.pen.x += (fx - st.pen.x) * k; st.pen.y += (fy - st.pen.y) * k;
+  }
+  return { x: st.pen.x * U, y: st.pen.y * U };
+}
+// a light extra smoothing of the whole line when it is drawn
+function smoothed(pts) {
+  const n = pts.length;
+  if (n < 5) return pts;
+  const w = [1, 4, 6, 4, 1], out = [];
+  for (let i = 0; i < n; i++) {
+    if (i === 0 || i === n - 1) { out.push(pts[i]); continue; }
+    let x = 0, y = 0, sw = 0;
+    for (let k = -2; k <= 2; k++) {
+      const j = i + k;
+      if (j < 0 || j >= n) continue;
+      x += pts[j].x * w[k + 2]; y += pts[j].y * w[k + 2]; sw += w[k + 2];
+    }
+    out.push({ x: x / sw, y: y / sw });
+  }
+  return out;
+}
+// called after every tracking result: while that finger's pinch is held, the pinch point is the pen
+function updateDrawing() {
+  const s = slots[1];
+  const holding = s.present && s.sm && s.pinched === DRAW_F;
+  if (!holding) { endStroke(); return; }
+  if (!activeStroke) {
+    activeStroke = { pts: [], end: 0, fx: {}, fy: {}, pen: null, lastT: 0 };
+    strokes.push(activeStroke);
+    if (strokes.length > 6) strokes.shift();
+    playSfx('sparkle');
+  }
+  const a = toCanvas(s.raw[4]), b = toCanvas(s.raw[TIPS[DRAW_F]]);
+  const pt = steadyPen(activeStroke, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, performance.now());
+  const pts = activeStroke.pts, last = pts[pts.length - 1];
+  if (last && dist(last, pt) < 2 * U) return;
+  const sa = rand(0, TAU), sd = rand(4, 12) * U;                      // sparkles sit just beside the line
+  pt.tw = rand(0, TAU); pt.star = Math.random() < 0.3; pt.size = rand(3, 6) * U;
+  pt.ox = Math.cos(sa) * sd; pt.oy = Math.sin(sa) * sd;
+  pts.push(pt);
+  if (pts.length > 1200) pts.shift();
+}
+function strokePath(c, pts) {
+  c.beginPath(); c.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length - 1; i++) {
+    c.quadraticCurveTo(pts[i].x, pts[i].y, (pts[i].x + pts[i + 1].x) / 2, (pts[i].y + pts[i + 1].y) / 2);
+  }
+  const l = pts[pts.length - 1]; c.lineTo(l.x, l.y);
+}
+
+// ── white neon: a soft wide glow, a brighter band, and a crisp white core
+function drawNeon(pts, alpha) {
+  ctx.save();
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  strokePath(ctx, pts);
+  ctx.shadowColor = 'rgba(255,255,255,.9)'; ctx.shadowBlur = 14 * U;
+  ctx.globalAlpha = 0.28 * alpha; ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 14 * U; ctx.stroke();
+  ctx.shadowBlur = 6 * U;
+  ctx.globalAlpha = 0.7 * alpha;  ctx.lineWidth = 5 * U; ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.globalAlpha = alpha;        ctx.lineWidth = 2 * U; ctx.stroke();
+  ctx.restore();
+}
+function drawStrokes(now) {
+  const T = now / 1000;
+  strokes = strokes.filter(st => !st.end || now - st.end < 1900);
+  for (const st of strokes) {
+    const pts = st.pts;
+    if (!pts.length) continue;
+    const age = st.end ? (now - st.end) / 1000 : 0;
+    const a = st.end ? clamp(1 - (age - 0.35) / 1.2, 0, 1) : 1;      // hold a moment, then fade
+    if (a > 0) drawNeon(pts.length > 1 ? smoothed(pts) : [pts[0], pts[0]], a);
+    ctx.save();
+    for (const p of pts) {                                            // small sparkles along the line
+      if (!p.star) continue;
+      const tw = 0.55 + 0.45 * Math.sin(T * 9 + p.tw);
+      const lift = age * 60 * U * (0.5 + (p.tw / TAU));
+      const sa = st.end ? clamp(1 - age / 1.8, 0, 1) : 1;
+      star(p.x + p.ox, p.y + p.oy - lift, p.size * tw * (1 + age * 0.6), '#FFFFFF', sa * (0.55 + 0.45 * tw));
+    }
+    ctx.restore();
+  }
+  if (activeStroke && activeStroke.pts.length) {                      // the pen tip
+    const l = activeStroke.pts[activeStroke.pts.length - 1];
+    ctx.save(); dot(l.x, l.y, 6 * U, '#FFFFFF', 0.35); dot(l.x, l.y, 2.5 * U, '#FFFFFF', 0.9); ctx.restore();
+  }
+}
+
+/* ── 💗 heartbeat (left pinky) ── */
+// the whole picture thumps twice like a heart, with a pink glow coming in from the edges
+let beatT0 = -1e9;
+const BEAT = { gap: 0.32, len: 0.3, dur: 0.9, zoom: 0.045 };
+function heartbeatFx() { beatT0 = performance.now(); playSfx('heartbeat'); }
+function beatLevel(now) {
+  const t = (now - beatT0) / 1000;
+  if (t < 0 || t > BEAT.dur) return { b: 0, glow: 0 };
+  const pulse = (dt, amp) => {
+    if (dt < 0 || dt > BEAT.len) return 0;
+    const k = dt / BEAT.len;
+    return amp * (k < 0.2 ? easeOutCubic(k / 0.2) : Math.pow(1 - (k - 0.2) / 0.8, 2));   // quick swell, slower release
+  };
+  const b = pulse(t, 1) + pulse(t - BEAT.gap, 0.8);
+  return { b, glow: clamp(b * 0.65 + 0.3 * (1 - t / BEAT.dur), 0, 1) };
+}
+// 💗 pops up in the middle on the first thump, swells again on the second, then fades away
+function drawBeatHeart(now, b) {
+  const t = (now - beatT0) / 1000;
+  if (t < 0 || t > BEAT.dur) return;
+  const appear = Math.max(0, easeOutBack(clamp(t / 0.14, 0, 1)));
+  const fade = t > BEAT.dur - 0.25 ? clamp((BEAT.dur - t) / 0.25, 0, 1) : 1;
+  const size = Math.min(W, H) * 0.2 * appear * (1 + 0.22 * b);
+  if (size < 1) return;
+  ctx.save();
+  ctx.globalAlpha = fade;
+  ctx.font = `${size}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(0,0,0,.2)'; ctx.shadowBlur = 10 * U; ctx.shadowOffsetY = 3 * U;
+  ctx.fillText('💗', W / 2, H / 2);
+  ctx.restore();
+}
+function drawBeatGlow(glow) {
+  if (glow <= 0) return;
+  const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.hypot(W, H) / 2);
+  g.addColorStop(0, 'rgba(255,145,173,0)');
+  g.addColorStop(0.65, `rgba(255,145,173,${(0.22 * glow).toFixed(3)})`);
+  g.addColorStop(1, `rgba(255,120,160,${(0.62 * glow).toFixed(3)})`);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+}
+
+/* ───────────────────────── drawing ───────────────────────── */
+function drawSkeleton(pts, si) {
+  ctx.lineWidth = 1.6 * U; ctx.strokeStyle = BONE; ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (const [a, b] of BONES) { ctx.moveTo(pts[a].x, pts[a].y); ctx.lineTo(pts[b].x, pts[b].y); }
+  ctx.stroke();
+  for (let i = 0; i < 21; i++) {
+    const f = TIPS.indexOf(i);
+    let fill = 'rgba(235,233,221,.9)', stroke = null, r = 2.5 * U;
+    if (f >= 0) {
+      const role = ROLES[si][f];
+      if (role.t === 'word') { fill = STYLES[role.i].fill; r = 4.2 * U; }
+      else { fill = PINK; stroke = PINK_DEEP; r = 3.8 * U; }
+    }
+    ctx.beginPath(); ctx.arc(pts[i].x, pts[i].y, r, 0, TAU);
+    ctx.fillStyle = fill; ctx.fill();
+    if (stroke) { ctx.lineWidth = 1 * U; ctx.strokeStyle = stroke; ctx.stroke(); }
+  }
+}
+
+// a small white dot on every fingertip (thumb included)
+function drawTipDots(pts) {
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,.25)'; ctx.shadowBlur = 3 * U; ctx.shadowOffsetY = 0.5 * U;
+  ctx.fillStyle = '#FFFFFF';
+  for (const i of [4, 8, 12, 16, 20]) { ctx.beginPath(); ctx.arc(pts[i].x, pts[i].y, 3.6 * U, 0, TAU); ctx.fill(); }
+  ctx.restore();
+}
+
+function drawStyledText(text, x, y, fs, fill, align = 'center', baseline = 'middle') {
+  ctx.font = WORD_FONT(fs);
+  ctx.textAlign = align; ctx.textBaseline = baseline;
+  ctx.shadowColor = 'rgba(0,0,0,.224)'; ctx.shadowBlur = 2.4 * U; ctx.shadowOffsetY = 0.8 * U;   // no outline, just the soft shadow
+  ctx.fillStyle = fill; ctx.fillText(text, x, y);
+  ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+}
+
+function drawWords(pts, si, s, now) {
+  const hs = dist(pts[0], pts[9]);
+  const fs = clamp(hs * 0.238, 14 * U, 44.8 * U);
+  ctx.font = WORD_FONT(fs);
+  for (let f = 0; f < 4; f++) {
+    const role = ROLES[si][f];
+    if (role.t !== 'word') continue;
+    const text = words[role.i];
+    if (!text.trim()) continue;
+    const tip = pts[TIPS[f]], base = pts[TIPS[f] - 2];    // fingertip and the joint two below it
+    let dx = tip.x - base.x, dy = tip.y - base.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-3) { dx = 0; dy = -1; } else { dx /= len; dy /= len; }
+    ctx.font = WORD_FONT(fs);
+    const tw = ctx.measureText(text).width;
+    const half = Math.abs(dx) * tw / 2 + Math.abs(dy) * fs * 0.42;
+    const d = Math.max(40 * U, half + 12 * U);
+    const cx = tip.x + dx * d, cy = tip.y + dy * d;
+    s.wordPos[f] = { x: cx, y: cy };
+    const age = (now - s.pop[f]) / 550;
+    const sc = age >= 0 && age < 1 ? 1 + 0.6 * Math.sin(Math.PI * age) * (1 - age) : 1;
+    ctx.save(); ctx.translate(cx, cy); ctx.scale(sc, sc);
+    drawStyledText(text, 0, 0, fs, STYLES[role.i].fill);
+    ctx.restore();
+  }
+}
+
+function render(now) {
+  updateCrop();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  const beat = beatLevel(now);
+  if (beat.b > 0) { const z = 1 + BEAT.zoom * beat.b; ctx.setTransform(z, 0, 0, z, W / 2 * (1 - z), H / 2 * (1 - z)); }
+  if (vw) {
+    ctx.save();
+    if (mirror) { ctx.translate(W, 0); ctx.scale(-1, 1); }
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    if ('filter' in ctx) ctx.filter = VIDEO_LOOK;
+    ctx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, W, H);
+    if ('filter' in ctx) ctx.filter = 'none';
+    ctx.restore();
+  }
+  const drawn = [];
+  slots.forEach((s, si) => { if (s.present && s.sm && vw) drawn.push([si, s, s.sm.map(toCanvas)]); });
+  if (showSkeleton) drawn.forEach(([si, , pts]) => drawSkeleton(pts, si));
+  else drawn.forEach(([, , pts]) => drawTipDots(pts));
+  drawn.forEach(([si, s, pts]) => drawWords(pts, si, s, now));
+  drawStrokes(now);
+  drawEffects(now);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  drawBeatGlow(beat.glow);
+  drawBeatHeart(now, beat.b);
+}
+
+function frame() {
+  requestAnimationFrame(frame);
+  pump();
+  render(performance.now());
+}
+
+/* ───────────────────────── editor panel (E) ───────────────────────── */
+function fillVoiceSelects() {
+  const fill = (sel, list, cur, auto, none) => {
+    sel.innerHTML = '';
+    sel.add(new Option(auto ? `auto (${auto.name})` : `auto${none ? ' (' + none + ')' : ''}`, ''));
+    list.slice().sort((a, b) => a.name.localeCompare(b.name))
+        .forEach(v => sel.add(new Option(`${v.name} · ${v.lang}`, v.name)));
+    sel.value = list.some(v => v.name === cur) ? cur : '';
+  };
+  fill(enSel, enVoices(), enVoiceName, pickEn(false), 'none installed');
+  fill(zhSel, zhVoices(), zhVoiceName, pickZh(false), 'none installed');
+}
+function openPanel() {
+  inputs.forEach(inp => { inp.value = words[+inp.dataset.i]; });
+  fillVoiceSelects();
+  panel.hidden = false; panelOpen = true;
+  setTimeout(() => inputs[0].focus(), 0);
+}
+function closePanel() { panel.hidden = true; panelOpen = false; document.activeElement && document.activeElement.blur(); }
+inputs.forEach(inp => inp.addEventListener('input', () => { words[+inp.dataset.i] = inp.value; }));
+enSel.addEventListener('change', () => { enVoiceName = enSel.value; });
+zhSel.addEventListener('change', () => { zhVoiceName = zhSel.value; });
+$('saveBtn').addEventListener('click', () => {
+  store.set('letter.words', words); store.set('letter.enVoice', enVoiceName); store.set('letter.zhVoice', zhVoiceName);
+  closePanel(); showToast('saved on this device', 1800);
+});
+$('sayBtn').addEventListener('click', () => { unlock(); sayAll(); });
+$('resetBtn').addEventListener('click', () => {
+  words = DEFAULT_WORDS.slice(); enVoiceName = ''; zhVoiceName = '';
+  store.set('letter.words', words); store.set('letter.enVoice', ''); store.set('letter.zhVoice', '');
+  inputs.forEach(inp => { inp.value = words[+inp.dataset.i]; });
+  fillVoiceSelects();
+});
+panel.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { e.preventDefault(); closePanel(); }
+  else if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); $('saveBtn').click(); }
+});
+
+/* ───────────────────────── save / record ───────────────────────── */
+function stamp(ext) {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  return `letter-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.${ext}`;
+}
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+function savePng() { cv.toBlob(b => b && download(b, stamp('png')), 'image/png'); }
+
+let recorder = null;
+function toggleRecord() {
+  if (recorder) { recorder.stop(); return; }
+  if (!window.MediaRecorder || !cv.captureStream) { showToast('This browser can’t record the canvas. Try Chrome.'); return; }
+  const stream = cv.captureStream(30);
+  if (recDest) recDest.stream.getAudioTracks().forEach(t => stream.addTrack(t));   // effect sounds (speech can't be captured)
+  const types = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
+  const mime = types.find(t => MediaRecorder.isTypeSupported(t)) || '';
+  const chunks = [];
+  try { recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 16e6 } : {}); }
+  catch (e) { showToast('Recording could not start.'); recorder = null; return; }
+  recorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  recorder.onstop = () => {
+    const type = recorder.mimeType || mime || 'video/webm';
+    download(new Blob(chunks, { type }), stamp(/mp4/.test(type) ? 'mp4' : 'webm'));
+    recorder = null; $('rec').hidden = true;
+  };
+  recorder.start(250);
+  $('rec').hidden = false;
+}
+
+/* ───────────────────────── shortcuts ───────────────────────── */
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const t = e.target;
+  if (t && t.closest && t.closest('input, textarea, select, [contenteditable]')) return;
+  const k = e.key.toLowerCase();
+  if (panelOpen) { if (k === 'e' || k === 'escape') { e.preventDefault(); closePanel(); } return; }
+  switch (k) {
+    case 'e': e.preventDefault(); openPanel(); break;
+    case 'k': showSkeleton = !showSkeleton; break;
+    case 'm': mirror = !mirror; break;
+    case 's': savePng(); break;
+    case 'r': toggleRecord(); break;
+    case 'c': strokes = []; activeStroke = null; break;
+  }
+});
+
+/* ───────────────────────── boot ───────────────────────── */
+(async () => {
+  unlock();                                  // sound on by default
+  prepareSfx();
+  if (document.fonts && document.fonts.load) document.fonts.load('italic 500 48px Poppins').catch(() => {});
+  requestAnimationFrame(frame);
+  const camOk = await startCamera();
+  if (!camOk) return;
+  if (!initHands()) return;
+  showStatus('loading hand tracking…');
+})();
+
+})();
+</script>
+</body>
+</html>
