@@ -82,7 +82,7 @@
     <button id="sayBtn" type="button">say them</button>
     <button id="resetBtn" type="button">reset</button>
   </div>
-  <p class="small">Everything runs in this browser: no video, audio or data leaves this device, and only voices installed here are used.<br>K skeleton · M mirror · C clear · S save PNG · R record · E or Esc closes</p>
+  <p class="small">Everything runs in this browser: no video, audio or data leaves this device, and only voices installed here are used.<br>B dreamy look · K skeleton · M mirror · C clear · S save PNG · R record · E or Esc closes</p>
 </div>
 
 <script>
@@ -135,6 +135,7 @@ const store = {
 const cv = $('stage'), ctx = cv.getContext('2d', { colorSpace: 'display-p3', alpha: false }) || cv.getContext('2d');
 // a light grade that lifts the webcam's flat, milky look: more contrast and colour, a touch darker
 const VIDEO_LOOK = 'contrast(1.12) saturate(1.18) brightness(0.98)';
+const DREAMY_BASE = 'contrast(1.04) saturate(1.1) brightness(1.04)';   // the base grade when the dreamy look is on (B)
 const video = $('video');
 const small = document.createElement('canvas'), sctx = small.getContext('2d');
 const panel = $('panel'), enSel = $('enVoice'), zhSel = $('zhVoice');
@@ -146,6 +147,7 @@ let enVoiceName = store.get('letter.enVoice', '');
 let zhVoiceName = store.get('letter.zhVoice', '');
 
 let showSkeleton = false, mirror = true, panelOpen = false;   // K shows the hand skeleton
+let dreamy = true;                                              // B toggles the soft, glowy look
 let W = 0, H = 0, U = 1;
 let vw = 0, vh = 0, cropX = 0, cropY = 0, cropW = 1, cropH = 1;
 
@@ -898,6 +900,31 @@ function drawWords(pts, si, s, now) {
   }
 }
 
+// ── the dreamy look (뽀샤시): a blurred, brightened copy of the camera laid back over it,
+// so highlights bloom and skin goes soft, plus a milky pink lift and bright, hazy edges.
+const glow = document.createElement('canvas'), gctx = glow.getContext('2d');
+function drawDreamy() {
+  const gw = Math.max(1, Math.round(W / 4)), gh = Math.max(1, Math.round(H / 4));   // quarter size: cheap, and soft already
+  if (glow.width !== gw || glow.height !== gh) { glow.width = gw; glow.height = gh; }
+  gctx.save();
+  if ('filter' in gctx) gctx.filter = 'blur(5px) brightness(1.12) saturate(1.1)';
+  if (mirror) { gctx.translate(gw, 0); gctx.scale(-1, 1); }
+  gctx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, gw, gh);
+  gctx.restore();
+  ctx.save();
+  ctx.imageSmoothingQuality = 'high';
+  ctx.globalCompositeOperation = 'screen';     ctx.globalAlpha = 0.3;  ctx.drawImage(glow, 0, 0, W, H);   // bloom
+  ctx.globalCompositeOperation = 'soft-light'; ctx.globalAlpha = 0.4;  ctx.drawImage(glow, 0, 0, W, H);   // soft focus
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'screen';
+  ctx.fillStyle = 'rgba(255,214,228,.09)'; ctx.fillRect(0, 0, W, H);                                    // milky pink
+  const v = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.hypot(W, H) / 2);
+  v.addColorStop(0, 'rgba(255,244,248,0)');
+  v.addColorStop(1, 'rgba(255,244,248,.32)');
+  ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);                                                          // hazy bright edges
+  ctx.restore();
+}
+
 function render(now) {
   updateCrop();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -909,10 +936,11 @@ function render(now) {
     ctx.save();
     if (mirror) { ctx.translate(W, 0); ctx.scale(-1, 1); }
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-    if ('filter' in ctx) ctx.filter = VIDEO_LOOK;
+    if ('filter' in ctx) ctx.filter = dreamy ? DREAMY_BASE : VIDEO_LOOK;
     ctx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, W, H);
     if ('filter' in ctx) ctx.filter = 'none';
     ctx.restore();
+    if (dreamy) drawDreamy();
   }
   const drawn = [];
   slots.forEach((s, si) => { if (s.present && s.sm && vw) drawn.push([si, s, s.sm.map(toCanvas)]); });
@@ -1014,6 +1042,7 @@ addEventListener('keydown', e => {
   switch (k) {
     case 'e': e.preventDefault(); openPanel(); break;
     case 'k': showSkeleton = !showSkeleton; break;
+    case 'b': dreamy = !dreamy; break;
     case 'm': mirror = !mirror; break;
     case 's': savePng(); break;
     case 'r': toggleRecord(); break;
