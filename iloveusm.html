@@ -52,24 +52,14 @@
     outline:none; caret-color:#fff; text-align:center; width:6.5em; padding:0 2px; margin:0 .15em; text-shadow:inherit; }
   #namer input::placeholder { color:rgba(255,255,255,.45); }
   #namer .hint { margin-top:10px; font-size:12px; opacity:.75; }
-  #panel { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); z-index:9;
-    width:min(400px, calc(100vw - 32px)); max-height:calc(100vh - 32px); overflow:auto;
-    background:#FFF8EE; color:var(--ink); border-radius:20px; padding:20px 20px 16px;
-    box-shadow:0 10px 40px rgba(0,0,0,.4); font:400 13px/1.4 Poppins, Helvetica, sans-serif; }
-  #panel[hidden] { display:none; }
-  #panel h2 { margin:0 0 12px; font:700 17px/1.2 Poppins, Helvetica, sans-serif; }
-  #panel .row { display:flex; align-items:center; gap:10px; margin:7px 0; }
-  #panel .row label { flex:0 0 112px; font-size:12px; opacity:.75; }
-  #panel .sw { display:inline-block; width:12px; height:12px; border-radius:50%; margin-right:6px; vertical-align:-1px;
-    border:2px solid; }
-  #panel input, #panel select { flex:1; min-width:0; font:500 14px Poppins, Helvetica, sans-serif; color:var(--ink);
-    background:#fff; border:1px solid rgba(62,33,30,.22); border-radius:10px; padding:7px 10px; }
-  #panel select { font-size:12px; }
-  #panel .btns { display:flex; gap:8px; margin-top:14px; }
-  #panel button { flex:1; font:700 13px Poppins, Helvetica, sans-serif; border-radius:10px; padding:9px 0; cursor:pointer;
-    border:1px solid var(--ink); background:#fff; color:var(--ink); }
-  #panel button.primary { background:var(--ink); color:#FFF8EE; }
-  #panel .small { margin:12px 0 0; font-size:11px; opacity:.6; }
+
+  /* bottom-left shortcut list: same white Poppins Regular Italic as the start-up card; D hides / shows it */
+  #keys { position:fixed; left:18px; bottom:16px; z-index:3; margin:0; padding:0; list-style:none;
+    color:#fff; font:italic 400 13px/1.75 Poppins, Helvetica, sans-serif; letter-spacing:.01em;
+    text-shadow:0 1px 2px rgba(0,0,0,.55), 0 0 12px rgba(0,0,0,.45); pointer-events:none;
+    transition:opacity .25s ease; }
+  #keys b { display:inline-block; width:1.4em; font-weight:500; }
+  #keys.off { opacity:0; }
 </style>
 </head>
 <body>
@@ -77,6 +67,14 @@
 <canvas id="stage"></canvas>
 
 
+<ul id="keys" aria-label="keyboard shortcuts">
+  <li><b>T</b>who it's for</li>
+  <li><b>B</b>soft look on / off</li>
+  <li><b>F</b>whole camera frame</li>
+  <li><b>C</b>clear the drawing</li>
+  <li><b>S</b>save a photo</li>
+  <li><b>D</b>hide these</li>
+</ul>
 <div id="toast" hidden></div>
 <div id="status" hidden><div id="statusText"></div></div>
 
@@ -87,24 +85,6 @@
     <div class="hint">enter to save · esc to cancel</div>
   </div>
 </div>
-<div id="panel" hidden role="dialog" aria-label="edit the words">
-  <h2>the words</h2>
-  <div class="row"><label><span class="sw" style="background:#00FED8;border-color:#00FED8"></span>left index</label><input data-i="0" maxlength="24"></div>
-  <div class="row"><label><span class="sw" style="background:#FE001E;border-color:#FE001E"></span>left middle</label><input data-i="1" maxlength="24"></div>
-  <div class="row"><label><span class="sw" style="background:#FF39FA;border-color:#FF39FA"></span>left ring</label><input data-i="2" maxlength="24"></div>
-  <div class="row"><label><span class="sw" style="background:#F7C141;border-color:#F7C141"></span>right middle</label><input data-i="3" maxlength="24"></div>
-  <div class="row"><label><span class="sw" style="background:#7C44FC;border-color:#7C44FC"></span>right ring</label><input data-i="4" maxlength="24"></div>
-  <div class="row"><label>English voice</label><select id="enVoice"></select></div>
-  <div class="row"><label>Chinese voice</label><select id="zhVoice"></select></div>
-  <div class="btns">
-    <button id="saveBtn" class="primary" type="button">save</button>
-    <button id="sayBtn" type="button">say them</button>
-    <button id="resetBtn" type="button">reset</button>
-  </div>
-  <div class="btns"><button id="linkBtn" type="button">🔗 copy link with these words</button></div>
-  <p class="small">Everything runs in this browser: no video, audio or data leaves this device, and only voices installed here are used.<br>T who it's for · B soft look · F whole frame · K skeleton · M mirror · C clear · S save PNG · E or Esc closes<br><span id="camInfo"></span></p>
-</div>
-
 <script>
 (() => {
 'use strict';
@@ -122,13 +102,11 @@ const STYLES = [                         // word colours (from your reference im
 const WORD_FONT = (fs) => `italic 500 ${fs}px ${FONT}`;   // Poppins Medium Italic
 const PINK = '#F48FB1', PINK_DEEP = '#D9607F', CREAM = '#FFF6E8';
 const FW_COLOURS = ['#FFD6ED', '#E35252', '#FFEEC0', '#C3FFC0', '#C0EDFF', '#FF91AD'];   // firework hearts
-const BONE = 'rgba(235,233,221,.7)';
 
 const PINCH_ON = 0.27, PINCH_OFF = 0.42, PINCH_FIRM = 0.19, PINCH_MARGIN = 0.05;
 const COOLDOWN_MS = 350, SLOT_TTL_MS = 900, EMA = 0.45, NEW_HAND_DIST = 0.3;
 const TIPS = [8, 12, 16, 20];                 // index, middle, ring, pinky
-const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
-               [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+
 // slot 0 = first hand to appear (I love you + heartbeat), slot 1 = second hand (so much + fireworks + drawing)
 const ROLES = [
   [{ t:'word', i:0 }, { t:'word', i:1 }, { t:'word', i:2 }, { t:'heartbeat' }],
@@ -159,15 +137,11 @@ const WHITE_BALANCE = 'rgb(238,245,255)';   // closer to white = less correction
 const DREAMY_BASE = 'contrast(1.08) saturate(1.05) brightness(1.05)';   // the base grade when the soft look is on (B): stays crisp
 const video = $('video');
 const small = document.createElement('canvas'), sctx = small.getContext('2d');
-const panel = $('panel'), enSel = $('enVoice'), zhSel = $('zhVoice');
-const inputs = [...panel.querySelectorAll('input[data-i]')];
 
-const savedWords = store.get('letter.words', null);
-let words = Array.isArray(savedWords) && savedWords.length === 5 ? savedWords.map(String) : DEFAULT_WORDS.slice();
-words[2] = DEFAULT_WORDS[2];          // the name in "you"'s place is never kept: every load starts with "you"
+// every load starts from the default words; T changes "you" for one visit, and a link can carry words
+let words = DEFAULT_WORDS.slice();
 // A link can carry its own words: …/iloveusm/#words=I|love|newjeans|so|much
 // (the part after # stays in the browser; it is never sent to any server)
-const SHARE_BASE = 'https://yodilee.github.io/iloveusm/';
 const hashParam = key => {
   const m = location.hash.match(new RegExp('(?:^#|&)' + key + '=([^&]*)'));
   if (!m) return null;
@@ -184,27 +158,14 @@ function wordsFromLink() {
   if (to !== null && to.trim()) { out = out || words.slice(); out[2] = to.trim().slice(0, 24); }
   return out;
 }
-function shareHash() {
-  const changed = words.map((w, i) => w.trim() !== DEFAULT_WORDS[i]);
-  if (!changed.some(Boolean)) return '';
-  if (changed.every((c, i) => !c || i === 2)) return '#to=' + encodeURIComponent(words[2].trim());   // only the name
-  return '#words=' + words.map(w => encodeURIComponent(w.trim())).join('|');
-}
-function shareLink() {
-  const base = /github\.io$/.test(location.hostname) ? location.origin + location.pathname : SHARE_BASE;
-  return base + shareHash();
-}
-// keep the address bar in step, so copying it shares the same words
 // A link's words are used once, then taken out of the address bar, so a refresh goes back to "you".
 function clearLinkHash() { try { history.replaceState(null, '', location.pathname + location.search); } catch {} }
 function applyLinkWords() { const lw = wordsFromLink(); if (lw) { words = lw; clearLinkHash(); } }
 applyLinkWords();
 addEventListener('hashchange', applyLinkWords);
-let enVoiceName = store.get('letter.enVoice', '');
-let zhVoiceName = store.get('letter.zhVoice', '');
+const enVoiceName = '', zhVoiceName = '';   // voices are always picked automatically
 
-let showSkeleton = false, mirror = true, panelOpen = false;   // K shows the hand skeleton
-let camInfo = '';
+const mirror = true;                        // always shown like a mirror
 let fitWhole = false;                                           // F shows the whole camera frame
 let dreamy = true;                                              // B toggles the soft, glowy look
 let W = 0, H = 0, U = 1;
@@ -265,10 +226,6 @@ async function startCamera() {
     video.srcObject = stream;
     await video.play();
     if (!video.videoWidth) await new Promise(r => video.addEventListener('loadedmetadata', r, { once: true }));
-    try {
-      const st = stream.getVideoTracks()[0].getSettings();
-      camInfo = `camera ${st.width}×${st.height}${st.frameRate ? ' · ' + Math.round(st.frameRate) + 'fps' : ''}`;
-    } catch {}
     small.width = 640;
     small.height = Math.round(640 * video.videoHeight / video.videoWidth);
     return true;
@@ -446,7 +403,7 @@ function pickZh(useChoice = true) {
   return list.find(v => /ting/i.test(v.name)) || list.find(v => /zh[-_]CN/i.test(v.lang)) || list[0] || null;
 }
 
-function refreshVoices() { if (synth) { voices = synth.getVoices(); fillVoiceSelects(); } }
+function refreshVoices() { if (synth) voices = synth.getVoices(); }
 if (synth) { refreshVoices(); synth.addEventListener ? synth.addEventListener('voiceschanged', refreshVoices) : (synth.onvoiceschanged = refreshVoices); }
 
 const keep = [];                       // hold references or Chrome garbage-collects them mid-speech
@@ -514,12 +471,7 @@ function speak(word, attempt = 0, style = null) {
   else go();
 }
 
-function sayAll() {
-  if (!synth) return;
-  speakSeq++;
-  if (synth.speaking || synth.pending) synth.cancel();
-  setTimeout(() => words.forEach(w => { if (w.trim()) synth.speak(makeUtterance(w, false)); }), 40);
-}
+
 
 /* ───────────────────────── audio (Web Audio) ───────────────────────── */
 let audioUnlocked = false, actx = null, master = null;
@@ -638,7 +590,7 @@ async function prepareVoices() {
   }
 }
 function canUseBakedVoice(i) {
-  return !!(actx && voiceBuf[i]) && words[i].trim() === DEFAULT_WORDS[i] && !enVoiceName;   // a voice picked in E overrides these
+  return !!(actx && voiceBuf[i]) && words[i].trim() === DEFAULT_WORDS[i] && !enVoiceName;
 }
 function playVoice(i) {
   if (actx.state !== 'running') actx.resume();
@@ -963,25 +915,6 @@ function drawBeatGlow(glow) {
 }
 
 /* ───────────────────────── drawing ───────────────────────── */
-function drawSkeleton(pts, si) {
-  ctx.lineWidth = 1.6 * U; ctx.strokeStyle = BONE; ctx.lineCap = 'round';
-  ctx.beginPath();
-  for (const [a, b] of BONES) { ctx.moveTo(pts[a].x, pts[a].y); ctx.lineTo(pts[b].x, pts[b].y); }
-  ctx.stroke();
-  for (let i = 0; i < 21; i++) {
-    const f = TIPS.indexOf(i);
-    let fill = 'rgba(235,233,221,.9)', stroke = null, r = 2.5 * U;
-    if (f >= 0) {
-      const role = ROLES[si][f];
-      if (role.t === 'word') { fill = STYLES[role.i].fill; r = 4.2 * U; }
-      else { fill = PINK; stroke = PINK_DEEP; r = 3.8 * U; }
-    }
-    ctx.beginPath(); ctx.arc(pts[i].x, pts[i].y, r, 0, TAU);
-    ctx.fillStyle = fill; ctx.fill();
-    if (stroke) { ctx.lineWidth = 1 * U; ctx.strokeStyle = stroke; ctx.stroke(); }
-  }
-}
-
 // a small white dot on every fingertip (thumb included)
 function drawTipDots(pts) {
   ctx.save();
@@ -1076,8 +1009,7 @@ function render(now) {
   }
   const drawn = [];
   slots.forEach((s, si) => { if (s.present && s.sm && vw) drawn.push([si, s, s.sm.map(toCanvas)]); });
-  if (showSkeleton) drawn.forEach(([si, , pts]) => drawSkeleton(pts, si));
-  else drawn.forEach(([, , pts]) => drawTipDots(pts));
+  drawn.forEach(([, , pts]) => drawTipDots(pts));
   drawn.forEach(([si, s, pts]) => drawWords(pts, si, s, now));
   drawStrokes(now);
   drawEffects(now);
@@ -1092,55 +1024,10 @@ function frame() {
   render(performance.now());
 }
 
-/* ───────────────────────── editor panel (E) ───────────────────────── */
-function fillVoiceSelects() {
-  const fill = (sel, list, cur, auto, none) => {
-    sel.innerHTML = '';
-    sel.add(new Option(auto ? `auto (${auto.name})` : `auto${none ? ' (' + none + ')' : ''}`, ''));
-    list.slice().sort((a, b) => a.name.localeCompare(b.name))
-        .forEach(v => sel.add(new Option(`${v.name} · ${v.lang}`, v.name)));
-    sel.value = list.some(v => v.name === cur) ? cur : '';
-  };
-  fill(enSel, enVoices(), enVoiceName, pickEn(false), 'none installed');
-  fill(zhSel, zhVoices(), zhVoiceName, pickZh(false), 'none installed');
-}
-function openPanel() {
-  inputs.forEach(inp => { inp.value = words[+inp.dataset.i]; });
-  fillVoiceSelects();
-  $('camInfo').textContent = camInfo;
-  panel.hidden = false; panelOpen = true;
-  setTimeout(() => inputs[0].focus(), 0);
-}
-function closePanel() { panel.hidden = true; panelOpen = false; document.activeElement && document.activeElement.blur(); }
-inputs.forEach(inp => inp.addEventListener('input', () => { words[+inp.dataset.i] = inp.value; }));
-enSel.addEventListener('change', () => { enVoiceName = enSel.value; });
-zhSel.addEventListener('change', () => { zhVoiceName = zhSel.value; });
-$('saveBtn').addEventListener('click', () => {
-  store.set('letter.words', words); store.set('letter.enVoice', enVoiceName); store.set('letter.zhVoice', zhVoiceName);
-  closePanel(); showToast('saved on this device', 1800);
-});
-$('sayBtn').addEventListener('click', () => { unlock(); sayAll(); });
-$('linkBtn').addEventListener('click', async () => {
-  const url = shareLink();
-  try { await navigator.clipboard.writeText(url); showToast('link copied ♡  ' + url, 5000); }
-  catch { showToast(url, 12000); }
-});
-$('resetBtn').addEventListener('click', () => {
-  words = DEFAULT_WORDS.slice(); enVoiceName = ''; zhVoiceName = '';
-  store.set('letter.words', words); store.set('letter.enVoice', ''); store.set('letter.zhVoice', '');
-  inputs.forEach(inp => { inp.value = words[+inp.dataset.i]; });
-  fillVoiceSelects();
-});
-panel.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { e.preventDefault(); closePanel(); }
-  else if (e.key === 'Enter' && e.target.tagName === 'INPUT' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); $('saveBtn').click(); }
-});
-
 /* ───────────────────────── "who's it for?" (T) ───────────────────────── */
 const namer = $('namer'), nameIn = $('nameIn');
 let namerOpen = false;
 function openNamer() {
-  if (panelOpen) closePanel();
   nameIn.value = words[2].trim() === DEFAULT_WORDS[2] ? '' : words[2];
   namer.hidden = false; namerOpen = true;
   setTimeout(() => { nameIn.focus(); nameIn.select(); }, 0);
@@ -1182,16 +1069,13 @@ addEventListener('keydown', e => {
   // read the physical key (e.code), not the typed letter: with Korean input, T types 'ㅅ'
   const k = e.code && /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : (e.key || '').toLowerCase();
   if (namerOpen) return;
-  if (panelOpen) { if (k === 'e' || k === 'escape') { e.preventDefault(); closePanel(); } return; }
   switch (k) {
-    case 'e': e.preventDefault(); openPanel(); break;
     case 't': e.preventDefault(); openNamer(); break;
-    case 'k': showSkeleton = !showSkeleton; break;
     case 'b': dreamy = !dreamy; break;
     case 'f': fitWhole = !fitWhole; break;
-    case 'm': mirror = !mirror; break;
     case 's': savePng(); break;
     case 'c': strokes = []; activeStroke = null; break;
+    case 'd': $('keys').classList.toggle('off'); break;
   }
 });
 
