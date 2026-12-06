@@ -1051,7 +1051,7 @@ namer.addEventListener('pointerdown', e => { if (e.target === namer) closeNamer(
 /* ───────────────────────── save / record ───────────────────────── */
 function stamp(ext) {
   const d = new Date(), p = n => String(n).padStart(2, '0');
-  return `letter-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.${ext}`;
+  return `iloveusm-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.${ext}`;
 }
 function download(blob, name) {
   const a = document.createElement('a');
